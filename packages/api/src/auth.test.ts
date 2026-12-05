@@ -1,4 +1,6 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toTimestamp, uuidv7 } from '@mylar/shared'
 import type { DatabaseSync } from 'node:sqlite'
 import { createApp } from './app.ts'
 import { GLOBAL_LIMIT, IP_LIMIT, SESSION_MAX_AGE_MS, SESSION_TTL_MS } from './auth.ts'
@@ -128,6 +130,33 @@ describe('protected routes', () => {
   it('allows sync with a valid session', async () => {
     const auth = await signIn()
     expect((await pull(auth)).status).toBe(200)
+  })
+
+  it('scopes sync to the user the session belongs to', async () => {
+    const single = await signIn()
+    // Password login only issues single-user sessions, so plant a valid one for another user by
+    // copying that session row under a new token.
+    const token = randomBytes(32).toString('base64url')
+    db.prepare(
+      `INSERT INTO session (id_hash, user_id, created_at, last_seen_at, expires_at, password_fp)
+       SELECT ?, 'user-2', created_at, last_seen_at, expires_at, password_fp FROM session LIMIT 1`,
+    ).run(createHash('sha256').update(token).digest('hex'))
+    const other = { cookie: `__Host-session=${token}` }
+
+    const id = uuidv7()
+    const record = { id, title: 'Saga', createdAt: toTimestamp(START), updatedAt: toTimestamp(START) }
+    const push = await app.request('/sync/push', {
+      method: 'POST',
+      headers: { ...JSON_HEADERS, ...other },
+      body: JSON.stringify({ mutations: [{ table: 'series', record }] }),
+    })
+    expect(push.status).toBe(200)
+
+    expect(db.prepare('SELECT user_id FROM series WHERE id = ?').all(id)).toEqual([{ user_id: 'user-2' }])
+    const changes = async (headers: { cookie: string }) =>
+      ((await (await pull(headers)).json()) as { changes: unknown[] }).changes
+    expect(await changes(other)).toHaveLength(1)
+    expect(await changes(single)).toHaveLength(0)
   })
 
   it('reports session state and leaves health and shell routes public', async () => {
