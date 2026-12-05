@@ -24,8 +24,12 @@ Hono + `node:sqlite` server; deployed target is Fly.io (single machine + volume)
   goal, why it is theirs, the files involved, the approach and pitfalls (the hints I gave), and a
   "Done when" checklist. Branch name and file list go in a collapsible "Agent notes" section.
 - Only for code tasks handed to the user. No issues for my own work, questions or explanations.
-- Check `list_issue_statuses` before setting a status. Mark an issue done only after the user
-  confirms the work is complete.
+- Linear closes an issue when its linked PR merges (team workflow automation), so merging is the
+  user's confirmation. Put `Closes <ID>` in the PR description to close on merge; `Refs <ID>` only
+  links. Do not set Done by hand for work that has a PR. An issue with several linked PRs closes
+  when all have merged.
+- Check `list_issue_statuses` before setting a status. For work with no PR, mark an issue done
+  only after the user confirms the work is complete.
 
 ## Invariants
 
