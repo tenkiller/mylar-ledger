@@ -7,10 +7,11 @@ is multi-tenant with open sign-up, via Sign in with Apple and Google sign-in.
 
 ## Transition (in progress)
 
-- The code predates the mobile design. `packages/web` (Preact PWA, Dexie, service worker), the
-  password login, the `__Host-session` cookie and `SINGLE_USER_ID` are being replaced. Do not
-  extend them; remove them once their replacements land.
-- The Flutter app is not scaffolded yet.
+- The server predates the mobile design. The password login, the `__Host-session` cookie and
+  `SINGLE_USER_ID` are being replaced. Do not extend them; remove them once their replacements
+  land.
+- The Flutter app is not scaffolded yet. The removed Preact PWA (`packages/web` at `eceff86`) is
+  the reference for porting the outbox and sync client.
 
 ## Commands
 
@@ -44,8 +45,8 @@ is multi-tenant with open sign-up, via Sign in with Apple and Google sign-in.
 ## Invariants
 
 - Server is authoritative; each client holds a full local copy. Client writes go through one
-  mutation path (`saveMutation` in the current client) that validates, writes locally and queues
-  the outbox in one transaction. Never write synced tables directly.
+  mutation path that validates, writes locally and queues the outbox in one transaction. Never
+  write synced tables directly.
 - Outbox rows are deleted only after the server acks. A failed sync must never drop queued writes.
 - One device per collector, but keep the full sync protocol: it covers restore on a new phone
   (pull from `seq` 0) and the overlap while a collector moves between phones.
@@ -109,8 +110,8 @@ is multi-tenant with open sign-up, via Sign in with Apple and Google sign-in.
   with no default; do not make it optional.
 - Fail closed: the server refuses to start without provider configuration (accepted client ids).
   `AUTH_DISABLED=true` is honored only when `HOST` is loopback and is for local development only.
-- Offline: a 401 never drops queued writes (`SyncAuthError`); the app opens offline without
-  signing in, so local data is protected by the device lock, not by sign-in.
+- Offline: a 401 never drops queued writes; the app opens offline without signing in, so local
+  data is protected by the device lock, not by sign-in.
 
 ## Hard stops
 

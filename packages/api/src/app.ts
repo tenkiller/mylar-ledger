@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { pullQuerySchema, pushRequestSchema, toTimestamp } from '@mylar/shared'
@@ -27,8 +26,6 @@ export interface AppOptions {
   now?: () => number
   /** Resolves the client address used for login rate limiting. */
   clientIp?: ClientIpResolver
-  /** Directory of the built web app to serve, with SPA fallback to its index.html. */
-  webDist?: string
 }
 
 export function createApp(db: DatabaseSync, options: AppOptions): Hono {
@@ -100,30 +97,6 @@ export function createApp(db: DatabaseSync, options: AppOptions): Hono {
     if (!parsed.success) return c.json({ error: 'invalid_request' }, 400)
     return c.json(pullChanges(db, SINGLE_USER_ID, parsed.data.since, parsed.data.limit))
   })
-
-  if (options.webDist !== undefined) {
-    const root = options.webDist
-    app.use('/*', serveStatic({ root }))
-    app.get(
-      '*',
-      async (c, next) => {
-        // Only extensionless, non-API paths are SPA routes. A missing asset must 404: serving
-        // index.html there would let the service worker cache HTML under a script URL.
-        const { pathname } = new URL(c.req.url)
-        const last = pathname.split('/').pop() ?? ''
-        if (
-          last.includes('.') ||
-          pathname.startsWith('/assets/') ||
-          pathname.startsWith('/sync/') ||
-          pathname.startsWith('/auth/')
-        ) {
-          return c.notFound()
-        }
-        await next()
-      },
-      serveStatic({ path: `${root}/index.html` }),
-    )
-  }
 
   return app
 }

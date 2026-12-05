@@ -9,7 +9,6 @@ const port = Number(process.env['PORT'] ?? 8787)
 // Loopback by default: there is no auth yet, so nothing may be exposed beyond the host.
 const hostname = process.env['HOST'] ?? '127.0.0.1'
 const dbPath = process.env['DB_PATH'] ?? './data/mylar.sqlite'
-const webDist = process.env['WEB_DIST']
 // Comma-separated hostnames to answer to. Set this to the public hostname when deploying.
 const allowedHosts = process.env['ALLOWED_HOSTS']
   ?.split(',')
@@ -50,7 +49,6 @@ const app = createApp(db, {
   auth: authFromEnv(),
   clientIp: proxyHeader ? headerClientIp(proxyHeader) : socketClientIp,
   ...(allowedHosts ? { allowedHosts } : {}),
-  ...(webDist !== undefined ? { webDist } : {}),
 })
 
 // A plain node:http server (rather than serve()) so shutdown can use the http.Server API.
