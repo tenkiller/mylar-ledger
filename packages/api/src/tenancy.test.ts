@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { toTimestamp, uuidv7, type Mutation } from '@mylar/shared'
+import { tableNames, toTimestamp, uuidv7, type Mutation } from '@mylar/shared'
 import { openDb } from './db.ts'
 import { applyMutations, currentSeq, pullChanges } from './sync.ts'
 
-// BRE-6: these target the per-user signatures (db, userId, ...) and fail until they exist.
 const alice = 'user-alice'
 const bob = 'user-bob'
 
@@ -84,6 +83,35 @@ describe('tenant isolation', () => {
     expect(currentSeq(db, alice)).toBe(2)
     expect(currentSeq(db, bob)).toBe(1)
     expect(currentSeq(db, 'user-nobody')).toBe(0)
+  })
+
+  it("does not let one user tombstone another user's row", () => {
+    const db = openDb(':memory:')
+    const id = uuidv7()
+    applyMutations(db, alice, [series(id, 'Saga', 1000)])
+    applyMutations(db, bob, [series(id, 'Saga', 2000, toTimestamp(2000))])
+
+    const a = pullChanges(db, alice, 0, 100).changes.map(x => x.mutation)
+    expect(a).toEqual([series(id, 'Saga', 1000)])
+  })
+
+  it('creates no seq_counter row for a push that applies nothing', () => {
+    const db = openDb(':memory:')
+    expect(applyMutations(db, bob, []).applied).toBe(0)
+    expect(db.prepare('SELECT count(*) AS n FROM seq_counter WHERE user_id = ?').get(bob)).toEqual({ n: 0 })
+  })
+
+  it('leads every index on a synced table with user_id and keeps seq unique per user', () => {
+    const db = openDb(':memory:')
+    for (const table of tableNames) {
+      const indexes = db.prepare(`PRAGMA index_list(${table})`).all() as { name: string; unique: number }[]
+      const columns = (name: string): string[] =>
+        (db.prepare(`PRAGMA index_info(${name})`).all() as { name: string }[]).map(x => x.name)
+
+      for (const { name } of indexes) expect(columns(name)[0], `${table}.${name}`).toBe('user_id')
+      const seq = indexes.filter(x => x.unique === 1 && columns(x.name).join() === 'user_id,seq')
+      expect(seq, table).toHaveLength(1)
+    }
   })
 
   it("rolls back only the pushing user's batch", () => {
