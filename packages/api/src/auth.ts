@@ -7,6 +7,14 @@ import { fromTimestamp, loginRequestSchema, toTimestamp } from '@mylar/shared'
 import { rateLimitKey, type ClientIpResolver } from './clientip.ts'
 import { passwordFingerprint, verifyPassword } from './password.ts'
 
+/** Hono env for routes behind `requireAuth`: the signed-in user's id, taken from the session. */
+export interface AppEnv {
+  Variables: { userId: string }
+}
+
+/** TODO: remove with the password login, once Apple/Google sign-in issues per-user sessions. */
+export const SINGLE_USER_ID = 'single-user'
+
 const COOKIE = 'session'
 const DAY_MS = 86_400_000
 export const SESSION_TTL_MS = 90 * DAY_MS
@@ -21,6 +29,7 @@ const MAX_CONCURRENT_VERIFY = 2
 const LOGIN_BODY_LIMIT_BYTES = 1024
 
 interface SessionRow {
+  user_id: string
   created_at: string
   last_seen_at: string
   expires_at: string
@@ -35,7 +44,7 @@ export interface AuthDeps {
 }
 
 export interface Auth {
-  requireAuth: MiddlewareHandler
+  requireAuth: MiddlewareHandler<AppEnv>
   routes: Hono
 }
 
@@ -61,17 +70,24 @@ export function createAuth({ db, passwordHash, now, clientIp }: AuthDeps): Auth 
     const nowMs = now()
     // Only a hash is stored, so a leaked database does not leak usable sessions.
     db.prepare(
-      `INSERT INTO session (id_hash, created_at, last_seen_at, expires_at, password_fp)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).run(sha256(token), toTimestamp(nowMs), toTimestamp(nowMs), toTimestamp(nowMs + SESSION_TTL_MS), fingerprint)
+      `INSERT INTO session (id_hash, user_id, created_at, last_seen_at, expires_at, password_fp)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(
+      sha256(token),
+      SINGLE_USER_ID,
+      toTimestamp(nowMs),
+      toTimestamp(nowMs),
+      toTimestamp(nowMs + SESSION_TTL_MS),
+      fingerprint,
+    )
     return { token, maxAgeSeconds: SESSION_TTL_MS / 1000 }
   }
 
-  /** Returns whether the session is valid, and a new cookie lifetime when it was just extended. */
-  function checkSession(token: string): { reissueSeconds?: number } | undefined {
+  /** Returns the session's user when it is valid, and a new cookie lifetime when it was just extended. */
+  function checkSession(token: string): { userId: string; reissueSeconds?: number } | undefined {
     const id = sha256(token)
     const row = db
-      .prepare('SELECT created_at, last_seen_at, expires_at, password_fp FROM session WHERE id_hash = ?')
+      .prepare('SELECT user_id, created_at, last_seen_at, expires_at, password_fp FROM session WHERE id_hash = ?')
       .get(id) as SessionRow | undefined
     if (!row) return undefined
     const nowMs = now()
@@ -80,7 +96,7 @@ export function createAuth({ db, passwordHash, now, clientIp }: AuthDeps): Auth 
       db.prepare('DELETE FROM session WHERE id_hash = ?').run(id)
       return undefined
     }
-    if (nowMs - fromTimestamp(row.last_seen_at) < SLIDE_AFTER_MS) return {}
+    if (nowMs - fromTimestamp(row.last_seen_at) < SLIDE_AFTER_MS) return { userId: row.user_id }
     const expiresMs = Math.min(nowMs + SESSION_TTL_MS, fromTimestamp(row.created_at) + SESSION_MAX_AGE_MS)
     db.prepare('UPDATE session SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?').run(
       toTimestamp(nowMs),
@@ -89,7 +105,7 @@ export function createAuth({ db, passwordHash, now, clientIp }: AuthDeps): Auth 
     )
     // The browser enforces Max-Age, so the cookie must be re-issued or it would expire at 90 days
     // from login while the server still considers the session valid.
-    return { reissueSeconds: Math.max(1, Math.floor((expiresMs - nowMs) / 1000)) }
+    return { userId: row.user_id, reissueSeconds: Math.max(1, Math.floor((expiresMs - nowMs) / 1000)) }
   }
 
   function waitSeconds(times: readonly string[], limit: { max: number; windowMs: number }): number {
@@ -115,11 +131,12 @@ export function createAuth({ db, passwordHash, now, clientIp }: AuthDeps): Auth 
     return waitMs > 0 ? Math.max(1, Math.ceil(waitMs / 1000)) : 0
   }
 
-  const requireAuth: MiddlewareHandler = async (c, next) => {
+  const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     const token = getCookie(c, COOKIE, 'host')
     const session = token === undefined ? undefined : checkSession(token)
     if (token === undefined || !session) return c.json({ error: 'unauthorized' }, 401)
     if (session.reissueSeconds !== undefined) setSessionCookie(c, token, session.reissueSeconds)
+    c.set('userId', session.userId)
     await next()
   }
 

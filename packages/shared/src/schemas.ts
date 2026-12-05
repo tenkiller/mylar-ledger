@@ -145,3 +145,8 @@ export const loginRequestSchema = z.object({
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 })
 export type LoginRequest = z.infer<typeof loginRequestSchema>
+
+/** Identity providers for sign-in. A user is keyed by `(provider, sub)`; subs are per-provider namespaces. */
+export const providers = ['apple', 'google'] as const
+export const providerSchema = z.enum(providers)
+export type Provider = z.infer<typeof providerSchema>

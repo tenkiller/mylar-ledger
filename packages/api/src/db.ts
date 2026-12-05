@@ -76,13 +76,23 @@ const MIGRATIONS: readonly string[] = [
      PRIMARY KEY (user_id, id)
    );
 
+   CREATE TABLE user (
+     id TEXT PRIMARY KEY,
+     provider TEXT NOT NULL CHECK (provider IN ('apple', 'google')),
+     sub TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     UNIQUE (provider, sub)
+   );
+
    CREATE TABLE session (
      id_hash TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL,
      created_at TEXT NOT NULL,
      last_seen_at TEXT NOT NULL,
      expires_at TEXT NOT NULL,
      password_fp TEXT NOT NULL
    );
+   CREATE INDEX session_user ON session (user_id);
 
    CREATE TABLE login_failure (ip TEXT NOT NULL, at TEXT NOT NULL);
    CREATE INDEX login_failure_ip ON login_failure (ip, at);
