@@ -7,6 +7,7 @@ if [ "$(id -u)" != 0 ]; then
   exec "$@"
 fi
 
+DB_PATH="${DB_PATH:-/data/mylar.sqlite}"
 DATA_DIR="$(dirname "$DB_PATH")"
 mkdir -p "$DATA_DIR"
 
@@ -53,9 +54,18 @@ elif [ "$REPLICATION" = 1 ]; then
   fi
 fi
 
-# Litestream supervises the server: it forwards SIGTERM, then does a final sync. "$*" is expanded
-# before `set --` replaces the arguments.
+# Litestream supervises the server: it forwards SIGTERM, then does a final sync. -exec takes one
+# string that Litestream splits shell-style, so each argument is single-quoted to keep spaces and
+# quotes intact.
+shell_quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
 if [ "$REPLICATION" = 1 ]; then
-  set -- litestream replicate -config "$CONFIG" -exec "$*"
+  EXEC=""
+  for arg in "$@"; do
+    EXEC="$EXEC $(shell_quote "$arg")"
+  done
+  set -- litestream replicate -config "$CONFIG" -exec "$EXEC"
 fi
 exec setpriv --reuid=node --regid=node --init-groups -- "$@"

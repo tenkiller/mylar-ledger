@@ -76,13 +76,23 @@ const MIGRATIONS: readonly string[] = [
      PRIMARY KEY (user_id, id)
    );
 
+   CREATE TABLE user (
+     id TEXT PRIMARY KEY,
+     provider TEXT NOT NULL CHECK (provider IN ('apple', 'google')),
+     sub TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     UNIQUE (provider, sub)
+   );
+
    CREATE TABLE session (
      id_hash TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL,
      created_at TEXT NOT NULL,
      last_seen_at TEXT NOT NULL,
      expires_at TEXT NOT NULL,
      password_fp TEXT NOT NULL
    );
+   CREATE INDEX session_user ON session (user_id);
 
    CREATE TABLE login_failure (ip TEXT NOT NULL, at TEXT NOT NULL);
    CREATE INDEX login_failure_ip ON login_failure (ip, at);
@@ -92,10 +102,10 @@ const MIGRATIONS: readonly string[] = [
    CREATE UNIQUE INDEX issue_seq ON issue (user_id, seq);
    CREATE UNIQUE INDEX copy_seq ON copy (user_id, seq);
    CREATE UNIQUE INDEX price_snapshot_seq ON price_snapshot (user_id, seq);
-   CREATE INDEX issue_series ON issue (series_id);
-   CREATE INDEX issue_barcode ON issue (barcode);
-   CREATE INDEX copy_issue ON copy (issue_id);
-   CREATE INDEX price_snapshot_issue ON price_snapshot (issue_id, observed_at);`,
+   CREATE INDEX issue_series ON issue (user_id, series_id);
+   CREATE INDEX issue_barcode ON issue (user_id, barcode);
+   CREATE INDEX copy_issue ON copy (user_id, issue_id);
+   CREATE INDEX price_snapshot_issue ON price_snapshot (user_id, issue_id, observed_at);`,
 ]
 
 export function openDb(path: string, busyTimeoutMs = 5000): DatabaseSync {
